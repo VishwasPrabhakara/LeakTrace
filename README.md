@@ -22,13 +22,26 @@ This project was inspired by paper leaks in India:
 5. **Trace.** Each centre's words are nudged 0.17 mm left or right in a secret pattern. A leaked photo is lined up with the original and compared with all 4,750 patterns. A weak match returns "not sure".
 6. **Locate.** If the usual matching (SIFT) can't place a poor photo, a small trained network (`locator.onnx`, 440,000 weights) finds which part of the page it shows, and the trace runs again.
 
-Runs on AWS: Lambda, API Gateway, S3, DynamoDB, ECR and Budgets, all created by `main.tf`.
+```mermaid
+flowchart LR
+    Board["Exam board"] -->|marked copy per centre| Lock["Time lock + hall key"]
+    Lock -->|locked files only| S3[("S3")]
+    S3 --> Hall["Hall's paired device"]
+    Drand["drand key, public at exam time"] --> Hall
+    Hall --> Paper["Paper opens"]
+    Paper -.->|photo leaks| Trace["Line up, compare 4,750 patterns"]
+    Trace --> Result["Centre number or not sure"]
+    Lock --> Log[("Custody log, DynamoDB")]
+    Hall --> Log
+```
+
+Runs on AWS: Lambda (a Docker image from ECR) behind API Gateway, with S3 and DynamoDB for storage and a spending alert from Budgets. `main.tf` creates all of it.
 
 ## The locator model
 
 Tests showed that reading the marks almost never fails. Placing a small, blurry piece on the page does, because exam lines look alike. The network learns one description per small area, so that the same place matches between a clean page and a bad photo. Training pages are generated, so labels are exact.
 
-The current model comes from a short CPU run (1,100 steps). `sagemaker_train.py` starts a longer one on Amazon SageMaker.
+The model in this repository and in the live demo was trained for 1,100 steps on a CPU, with `train.py`. `sagemaker_train.py` is written for a longer run on Amazon SageMaker, but it has not been run yet: new AWS accounts start with no SageMaker training quota.
 
 120 simulated photos of the sample page, 24 per row, all far worse than a normal phone photo:
 
@@ -68,10 +81,23 @@ In both "other copy" cases the photo showed two copies, and the tracer named the
     python test_leaktrace.py              # the tracer
     python leaktrace.py make              # sample copies in out/
     python leaktrace.py trace photos      # which centre?
-    python sagemaker_train.py             # longer training run on SageMaker
+    python train.py --steps 1100          # train the locator again (overwrites locator.onnx)
     python bench.py                       # without the locator and with it
 
 To deploy: `terraform apply` for the image repository, push the Docker image, then `terraform apply` again.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `leaktrace.py` | Marks the copies and traces a photo |
+| `app.py` | The web API that runs on Lambda |
+| `web/`, `static/` | Time lock, hall key and log check in the browser |
+| `train.py`, `locator.onnx` | Trains the locator, and the trained model |
+| `bench.py` | Compares tracing with and without the locator |
+| `sagemaker_train.py` | Longer training on SageMaker (not run yet) |
+| `main.tf`, `Dockerfile` | The AWS setup |
+| `test_app.py`, `test_leaktrace.py` | Tests, run on every push |
 
 ## Limits
 
@@ -85,6 +111,8 @@ To deploy: `terraform apply` for the image repository, push the Docker image, th
 ## Next
 
 - A second copy of the custody log in write-once storage.
+- A longer training run for the locator, kept only if it beats the current one in `bench.py`.
+- Tests on photos of printed pages.
 
 ## Credits
 
