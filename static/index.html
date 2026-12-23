@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeakTrace: an exam paper nobody can open early</title>
+<meta name="description" content="Locks an exam paper until exam time, opens it only in the exam hall, and traces a leaked photo to its centre.">
+<style>
+:root { --desk:#dfe5ea; --sheet:#fff; --ink:#17212b; --soft:#4d5b68; --line:#b9c4ce; --carbon:#1f3fae; --seal:#b3261e; --open:#17693f; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace }
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--desk); color:var(--ink); font:17px/1.5 "Segoe UI",system-ui,sans-serif }
+main, header, footer { max-width:1120px; margin:auto; padding:0 24px }
+header { display:flex; justify-content:space-between; gap:16px; padding-top:20px; font-weight:600 }
+header span { color:var(--soft); font-weight:400 }
+h1 { font-size:clamp(2rem,5vw,3.3rem); line-height:1.06; letter-spacing:-.025em; margin:0 0 16px; text-wrap:balance }
+h2 { font-size:1.5rem; letter-spacing:-.01em; margin:0 0 8px }
+p { margin:0 0 14px; max-width:62ch }
+.soft { color:var(--soft) }
+.desk { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,460px); gap:48px; padding:44px 24px 56px; align-items:start }
+.stage { border-top:1px solid var(--line); padding:26px 0 }
+.stage:first-of-type { margin-top:26px }
+.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 12px }
+button, .file { font:inherit; font-weight:600; padding:10px 18px; border:1.5px solid var(--carbon); border-radius:4px; background:var(--carbon); color:#fff; cursor:pointer }
+button.plain, .file { background:transparent; color:var(--carbon) }
+button:hover:not(:disabled), .file:hover { box-shadow:0 0 0 3px #1f3fae2e }
+button:disabled { background:transparent; border-color:var(--line); color:var(--soft); cursor:not-allowed }
+:focus-visible, .file:focus-within { outline:3px solid #e39b00; outline-offset:2px }
+.file input { position:absolute; opacity:0; width:1px; height:1px }
+select, input[type=text], input[type=number] { font:inherit; padding:9px 10px; border:1.5px solid var(--soft); border-radius:4px; background:#fff; color:var(--ink); max-width:100% }
+input[type=number] { width:86px }
+#key { font-family:var(--mono); font-size:14px; width:100% }
+label.check { display:flex; gap:10px; align-items:baseline; margin-bottom:12px }
+[role=status] { min-height:1.5em; margin:0; font-weight:600 }
+.bad { color:var(--seal) } .good { color:var(--open) }
+/* The paper: real locked text until the key exists, then the real page. */
+#sheet { position:sticky; top:20px; background:var(--sheet); aspect-ratio:210/297; box-shadow:0 1px 2px #17212b40,0 18px 40px -18px #17212b80; overflow:hidden }
+#cipher { margin:0; padding:26px; font:10.5px/1.5 var(--mono); color:#8b98a4; word-break:break-all; white-space:pre-wrap; height:100%; overflow:hidden }
+#page { width:100%; height:100%; display:block }
+#clock { position:absolute; left:0; right:0; top:36%; background:var(--seal); color:#fff; padding:14px 26px }
+#clock.open { background:var(--open) }
+#clock b { display:block; font-size:2.6rem; line-height:1.1; font-variant-numeric:tabular-nums; letter-spacing:-.02em }
+section.wide { background:var(--sheet); border-top:1px solid var(--line) }
+section.wide > div { max-width:1120px; margin:auto; padding:44px 24px }
+ol.log { list-style:none; margin:16px 0; padding:0; overflow-x:auto }
+ol.log li { display:grid; grid-template-columns:112px 180px 1fr 150px; gap:16px; padding:10px 8px; border-top:1px solid var(--line); min-width:640px }
+ol.log li.broken { background:#fbe9e7 }
+ol.log code { font:13px var(--mono); color:var(--soft) }
+.why { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:8px 48px }
+a { color:var(--carbon) }
+footer { padding-top:26px; padding-bottom:40px; color:var(--soft); font-size:15px }
+@media (max-width:860px) { .desk { grid-template-columns:minmax(0,1fr); gap:28px; padding-top:28px } .stage:first-of-type { margin-top:8px } #sheet { position:relative; top:0; order:2 } }
+@media print { @page { size:A4; margin:0 } body > :not(main), .desk > div:first-child, #clock { display:none !important } main, main.desk { display:block; padding:0; margin:0; max-width:none } #sheet { position:static; box-shadow:none; width:210mm; height:296mm } }
+</style>
+</head>
+<body>
+<header><div>LeakTrace</div><span>Demo with dummy papers only</span></header>
+<main class="desk">
+  <div>
+    <h1>An exam paper nobody can open early</h1>
+    <p>The paper stays locked until exam time, opens only on the device in the exam hall, and carries a hidden mark. If a photo leaks, the mark points to the centre.</p>
+
+    <section class="stage" aria-labelledby="t1">
+      <h2 id="t1">Lock a paper</h2>
+      <p class="soft">The key is made public by <a href="https://www.drand.love/">drand</a>, a network of independent organisations. Until exam time it does not exist, so even this server can't open the paper.</p>
+      <div class="row"><label for="minutes">Exam starts in</label><input id="minutes" type="number" min="1" max="1440" value="2"><span>minutes</span><button id="create">Lock a new paper</button></div>
+      <div class="row"><label for="exam">Paper</label><select id="exam"></select></div>
+      <p role="status" id="lockSay"></p>
+    </section>
+
+    <section class="stage" aria-labelledby="t2">
+      <h2 id="t2">Open it in the exam hall</h2>
+      <div class="row"><label for="centre">Centre</label><select id="centre"></select></div>
+      <div id="pairing">
+        <p class="soft">Pair this device before the exam. Each hall gets one device, and the file won't open on any other.</p>
+        <div class="row"><label for="code">Pairing code</label><input id="code" type="text" size="10" autocomplete="off" spellcheck="false"><button id="pair">Pair this device</button></div>
+      </div>
+      <div id="hall" hidden>
+        <p class="good">This device is paired for the hall.</p>
+        <label class="check"><input type="checkbox" id="seated"><span>Students are seated and their phones are deposited</span></label>
+        <div class="row"><button id="open">Open the paper</button><button id="print" class="plain" disabled>Print</button></div>
+        <details><summary>No internet in the hall?</summary>
+          <p class="soft">The key is only 96 characters, so it can arrive by SMS or be read out over the phone. A wrong or fake key is refused.</p>
+          <div class="row"><label for="key">Key from drand</label><input id="key" type="text" autocomplete="off" spellcheck="false"></div>
+        </details>
+      </div>
+      <p role="status" id="hallSay"></p>
+    </section>
+
+    <section class="stage" aria-labelledby="t3">
+      <h2 id="t3">Trace a leaked photo</h2>
+      <p class="soft">Every centre's words sit 0.17 mm to the left or right in a pattern of its own. Upload a photo, or make a test leak from the paper you opened.</p>
+      <div class="row">
+        <label class="file">Upload a photo<input id="photo" type="file" accept="image/jpeg,image/png"></label>
+        <button id="leak" class="plain" disabled>Make a test leak</button>
+        <button id="sample" class="plain">Try a sample photo</button>
+      </div>
+      <p role="status" id="traceSay"></p>
+    </section>
+  </div>
+  <div id="sheet">
+    <pre id="cipher" aria-hidden="true"></pre>
+    <img id="page" alt="The opened exam paper" hidden>
+    <div id="clock"><span id="clockText">No paper selected</span><b id="left">Locked</b></div>
+  </div>
+</main>
+
+<section class="wide"><div>
+  <h2>Custody log</h2>
+  <p class="soft">Each entry includes the hash of the one before it, so changing any entry breaks the chain. Your browser checks this itself.</p>
+  <p role="status" id="logSay"></p>
+  <ol class="log" id="log"></ol>
+  <button id="tamper" class="plain" disabled>Change an entry to test it</button>
+</div></section>
+
+<section class="wide"><div>
+  <h2>Why this exists</h2>
+  <div class="why">
+    <p><b>NEET-UG 2026.</b> The 3 May exam was cancelled on 12 May after a leak, affecting more than 22 lakh candidates. <a href="https://en.wikipedia.org/wiki/2026_NEET_controversy">Summary</a>, <a href="https://www.oneindia.com/india/neet-ug-2026-row-what-are-the-major-entrance-and-recruitment-exams-cancelled-over-paper-leaks-in-th-8085043.html">OneIndia</a></p>
+    <p><b>NEET-UG 2024.</b> The CBI said a paper was stolen at a Hazaribagh exam centre on the morning of the exam. The Supreme Court found too little evidence of a widespread leak to order a re-test. <a href="https://scroll.in/latest/1071236/neet-ug-question-paper-stolen-from-school-in-jharkhands-hazaribagh-on-morning-of-exam-cbi">Scroll, CBI</a>, <a href="https://scroll.in/latest/1071099/sc-rules-out-re-examination-of-2024-neet-ug-says-not-enough-evidence-to-show-widespread-paper-leak">Scroll, court</a></p>
+    <p><b>Karnataka II PU Chemistry, 2016.</b> The paper leaked twice in ten days. About 1.74 lakh students had to wait for a third date. <a href="https://www.business-standard.com/article/news-ians/pu-chemistry-re-exam-held-in-karnataka-116041200853_1.html">Business Standard</a></p>
+    <p><b>Across India.</b> An Indian Express investigation counted 41 recruitment exam leaks in 15 states over five years, affecting 1.4 crore applicants. <a href="https://scroll.in/article/1065184/why-has-the-congress-promised-a-law-against-paper-leak-in-its-election-manifesto">Reported by Scroll</a></p>
+  </div>
+  <h2 style="margin-top:24px">What it can't stop</h2>
+  <p>Someone who leaks the questions before the paper is locked, or who retypes the paper instead of photographing it. The opening and printing entries are reported by the hall itself.</p>
+</div></section>
+<footer>Built by <a href="https://vishwasprabhakara.github.io/">Vishwas Prabhakara</a>. Not connected to any exam board. Time lock by <a href="https://github.com/drand/tlock">drand/tlock</a>.</footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!leaktrace.py
+!app.py
+!package.json
+!package-lock.json
+!web
+!static
+!locator.onnx

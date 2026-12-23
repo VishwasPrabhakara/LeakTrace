@@ -1,0 +1,11 @@
+out/
+.venv/
+__pycache__/
+photos/
+node_modules/
+lock.mjs
+static/app.js
+.terraform/
+*.tfstate*
+*.tfvars
+bench.json
